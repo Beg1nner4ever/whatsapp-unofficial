@@ -103,6 +103,12 @@ func (c *Client) Download(ctx context.Context, messageID, chatJID string) (api.D
 	return resp, err
 }
 
+func (c *Client) GroupParticipants(ctx context.Context, chatJID string) (api.GroupParticipantsResponse, error) {
+	var resp api.GroupParticipantsResponse
+	err := c.call(ctx, "/group_participants", api.GroupParticipantsRequest{ChatJID: chatJID}, &resp)
+	return resp, err
+}
+
 func (c *Client) Logout(ctx context.Context) error {
 	return c.call(ctx, "/logout", struct{}{}, nil)
 }

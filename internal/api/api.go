@@ -46,6 +46,30 @@ type DownloadResponse struct {
 	Path      string `json:"path"`
 }
 
+type GroupParticipantsRequest struct {
+	ChatJID string `json:"chat_jid"`
+}
+
+// GroupParticipant is one member of a group. Names come from the user's
+// address book (ContactName) or are self-chosen by the member (PushName), so
+// PushName is untrusted.
+type GroupParticipant struct {
+	JID          string `json:"jid"`
+	PhoneNumber  string `json:"phone_number,omitempty"`
+	LID          string `json:"lid,omitempty"`
+	ContactName  string `json:"contact_name,omitempty"`
+	PushName     string `json:"push_name,omitempty"`
+	IsAdmin      bool   `json:"is_admin"`
+	IsSuperAdmin bool   `json:"is_super_admin"`
+}
+
+type GroupParticipantsResponse struct {
+	ChatJID      string             `json:"chat_jid"`
+	Name         string             `json:"name,omitempty"`
+	Count        int                `json:"count"`
+	Participants []GroupParticipant `json:"participants"`
+}
+
 type ErrorResponse struct {
 	Error string `json:"error"`
 }
@@ -57,5 +81,6 @@ type Backend interface {
 	StartPairing(ctx context.Context, phone string) (PairResponse, error)
 	Send(ctx context.Context, req SendRequest) (string, error)
 	Download(ctx context.Context, messageID, chatJID string) (DownloadResponse, error)
+	GroupParticipants(ctx context.Context, chatJID string) (GroupParticipantsResponse, error)
 	Logout(ctx context.Context) error
 }

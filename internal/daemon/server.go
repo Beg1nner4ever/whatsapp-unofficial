@@ -92,6 +92,18 @@ func (s *Server) Handler() http.Handler {
 		resp, err := s.backend.Download(r.Context(), req.MessageID, req.ChatJID)
 		reply(w, resp, err)
 	}))
+	mux.HandleFunc("/group_participants", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		var req api.GroupParticipantsRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if req.ChatJID == "" {
+			writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: "chat_jid is required"})
+			return
+		}
+		resp, err := s.backend.GroupParticipants(r.Context(), req.ChatJID)
+		reply(w, resp, err)
+	}))
 	mux.HandleFunc("/logout", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		err := s.backend.Logout(r.Context())
 		reply(w, struct{}{}, err)

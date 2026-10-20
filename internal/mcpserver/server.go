@@ -71,6 +71,7 @@ func New(d Deps) *mcp.Server {
 
 	addStatusTools(s, d)
 	addReadTools(s, d)
+	addGroupTools(s, d)
 	if d.Config.AllowSend {
 		addSendTools(s, d)
 	}

@@ -72,6 +72,7 @@ Always available:
 - **get_last_interaction**: the most recent message with a contact
 - **get_message_context**: messages before and after a given message
 - **download_media**: download a message's attachment and return its local path
+- **list_group_participants**: members of a group you belong to (phone number, contact name, push name, admin flag), for example to export a member list. Reads no messages. Allow it on its own in Claude Code with the permission rule `mcp__plugin_whatsapp-unofficial_whatsapp-unofficial__list_group_participants`
 
 Only when sending is enabled:
 

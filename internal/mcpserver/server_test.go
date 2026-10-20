@@ -36,7 +36,7 @@ func (f *fakeDaemon) Download(ctx context.Context, id, chat string) (api.Downloa
 	return api.DownloadResponse{Path: "/x"}, nil
 }
 
-func connect(t *testing.T, allowSend bool, fd *fakeDaemon) (*mcp.ClientSession, config.Config) {
+func connect(t *testing.T, allowSend bool, fd Daemon) (*mcp.ClientSession, config.Config) {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Config{Home: dir, MessagesDB: filepath.Join(dir, "messages.db"), SessionDB: filepath.Join(dir, "whatsapp.db"),

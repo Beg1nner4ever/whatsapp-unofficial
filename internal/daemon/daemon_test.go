@@ -39,6 +39,13 @@ func (f *fakeBackend) Download(ctx context.Context, id, chat string) (api.Downlo
 	return api.DownloadResponse{MediaType: "image", Filename: "x.jpg", Path: "/tmp/x.jpg"}, nil
 }
 func (f *fakeBackend) Logout(ctx context.Context) error { f.loggedOut = true; return nil }
+func (f *fakeBackend) GroupParticipants(ctx context.Context, chatJID string) (api.GroupParticipantsResponse, error) {
+	if chatJID != "120363000000000001@g.us" {
+		return api.GroupParticipantsResponse{}, errors.New("not a member of this group")
+	}
+	return api.GroupParticipantsResponse{ChatJID: chatJID, Name: "Studio clients", Count: 1,
+		Participants: []api.GroupParticipant{{JID: "33600000001@s.whatsapp.net", PhoneNumber: "33600000001", IsAdmin: true}}}, nil
+}
 
 // shortTempDir keeps socket paths under the ~104-byte sun_path limit.
 func shortTempDir(t *testing.T) string {
@@ -170,4 +177,19 @@ func TestLockIsExclusive(t *testing.T) {
 		t.Fatalf("lock not released: %v", err)
 	}
 	again.Close()
+}
+
+func TestGroupParticipantsOverSocket(t *testing.T) {
+	_, c, _, _ := startServer(t, &fakeBackend{}, time.Hour)
+	ctx := context.Background()
+	resp, err := c.GroupParticipants(ctx, "120363000000000001@g.us")
+	if err != nil || resp.Count != 1 || resp.Participants[0].PhoneNumber != "33600000001" || !resp.Participants[0].IsAdmin {
+		t.Fatalf("participants = %+v, %v", resp, err)
+	}
+	if _, err := c.GroupParticipants(ctx, "999@g.us"); err == nil || !strings.Contains(err.Error(), "not a member") {
+		t.Fatalf("backend error not propagated: %v", err)
+	}
+	if _, err := c.GroupParticipants(ctx, ""); err == nil {
+		t.Fatal("empty chat_jid must be rejected")
+	}
 }
