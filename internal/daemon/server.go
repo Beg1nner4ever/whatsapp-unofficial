@@ -104,6 +104,11 @@ func (s *Server) Handler() http.Handler {
 		resp, err := s.backend.GroupParticipants(r.Context(), req.ChatJID)
 		reply(w, resp, err)
 	}))
+	// /shutdown lets a newer server replace this daemon after an upgrade.
+	mux.HandleFunc("/shutdown", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, struct{}{}, nil)
+		s.stop()
+	}))
 	mux.HandleFunc("/logout", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		err := s.backend.Logout(r.Context())
 		reply(w, struct{}{}, err)

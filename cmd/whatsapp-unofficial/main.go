@@ -46,6 +46,7 @@ Environment:
 
 func main() {
 	safety.SetPrivateUmask()
+	daemon.ExpectedVersion = version // lets a newer server replace an older daemon
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)

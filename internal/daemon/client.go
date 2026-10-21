@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +20,9 @@ import (
 
 // ErrNotRunning means nothing is listening on the control socket.
 var ErrNotRunning = errors.New("daemon is not running")
+
+// ErrOutdatedDaemon means the running daemon predates the requested endpoint.
+var ErrOutdatedDaemon = errors.New("the running whatsapp-unofficial daemon is older than this version and does not support this request")
 
 // Client talks to the daemon over its Unix socket.
 type Client struct {
@@ -59,6 +63,9 @@ func (c *Client) call(ctx context.Context, path string, req, resp any) error {
 	data, err := io.ReadAll(io.LimitReader(httpResp.Body, 4<<20))
 	if err != nil {
 		return err
+	}
+	if httpResp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w (%s); it is replaced automatically once older agent sessions close, or restart them to upgrade now", ErrOutdatedDaemon, path)
 	}
 	if httpResp.StatusCode != http.StatusOK {
 		var e api.ErrorResponse
@@ -109,33 +116,94 @@ func (c *Client) GroupParticipants(ctx context.Context, chatJID string) (api.Gro
 	return resp, err
 }
 
+// Shutdown asks the daemon to exit (daemons before 0.1.3 lack this).
+func (c *Client) Shutdown(ctx context.Context) error {
+	return c.call(ctx, "/shutdown", struct{}{}, nil)
+}
+
 func (c *Client) Logout(ctx context.Context) error {
 	return c.call(ctx, "/logout", struct{}{}, nil)
 }
 
+// ExpectedVersion is this binary's version. When set, EnsureRunning replaces
+// a running daemon that is older (see isOlder); it never replaces a newer
+// one, since newer daemons serve every endpoint older servers use.
+var ExpectedVersion string
+
+// spawnDaemon starts a daemon in the background; replaced in tests.
+var spawnDaemon = spawn
+
+const (
+	startTimeout = 20 * time.Second
+	stopTimeout  = 10 * time.Second
+)
+
 // EnsureRunning returns a client for a running daemon, starting one in the
-// background if needed. Concurrent callers are safe: the daemon itself takes
-// an exclusive lock, so extra instances exit immediately.
+// background if needed and replacing an older one after an upgrade.
+// Concurrent callers are safe: the daemon itself takes an exclusive lock, so
+// extra instances exit immediately.
 func EnsureRunning(ctx context.Context, cfg config.Config) (*Client, error) {
 	c := NewClient(cfg.Socket)
-	if _, err := c.Ping(ctx); err == nil {
-		return c, nil
+	// A few rounds: an agent session still running the old version may
+	// restart the old daemon between our shutdown request and our spawn.
+	for attempt := 0; attempt < 3; attempt++ {
+		st, err := c.Ping(ctx)
+		if err == nil {
+			if !isOlder(st.Version, ExpectedVersion) {
+				return c, nil
+			}
+			slog.Info("replacing older daemon", "running", st.Version, "this", ExpectedVersion)
+			if err := c.Shutdown(ctx); err != nil {
+				// Daemons before 0.1.3 can't be asked to stop; keep using it.
+				return c, nil
+			}
+			if err := waitStopped(ctx, c, cfg); err != nil {
+				return c, nil
+			}
+		}
+		if err := spawnDaemon(cfg); err != nil {
+			return nil, err
+		}
+		if err := waitStarted(ctx, c); err != nil {
+			return nil, fmt.Errorf("daemon did not start; see %s", cfg.LogFile)
+		}
 	}
-	if err := spawn(cfg); err != nil {
-		return nil, err
-	}
-	deadline := time.Now().Add(20 * time.Second)
+	return c, nil
+}
+
+func waitStarted(ctx context.Context, c *Client) error {
+	deadline := time.Now().Add(startTimeout)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		case <-time.After(150 * time.Millisecond):
 		}
 		if _, err := c.Ping(ctx); err == nil {
-			return c, nil
+			return nil
 		}
 	}
-	return nil, fmt.Errorf("daemon did not start; see %s", cfg.LogFile)
+	return errors.New("timed out")
+}
+
+// waitStopped waits until the old daemon stops answering and has released
+// its lock, so the new one can take the lock.
+func waitStopped(ctx context.Context, c *Client, cfg config.Config) error {
+	deadline := time.Now().Add(stopTimeout)
+	for time.Now().Before(deadline) {
+		if _, err := c.Ping(ctx); errors.Is(err, ErrNotRunning) {
+			if l, err := Lock(cfg.LockFile); err == nil {
+				l.Close()
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return errors.New("older daemon did not stop")
 }
 
 // spawn starts "<this executable> daemon" detached from the caller, with

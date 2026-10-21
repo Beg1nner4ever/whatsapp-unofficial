@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +80,7 @@ func (c *Client) Status() api.Status {
 		Connected: c.cli.IsConnected() && c.cli.IsLoggedIn(),
 		Pairing:   c.pairing,
 		Version:   c.version,
+		PID:       os.Getpid(),
 	}
 	if c.LoggedIn() {
 		st.Account = c.cli.Store.ID.User

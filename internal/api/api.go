@@ -13,6 +13,7 @@ type Status struct {
 	Account   string `json:"account,omitempty"` // own phone number when linked
 	QR        string `json:"qr,omitempty"`      // current QR payload while pairing
 	Version   string `json:"version"`
+	PID       int    `json:"pid,omitempty"` // daemon process ID, for diagnostics
 }
 
 type PairRequest struct {
