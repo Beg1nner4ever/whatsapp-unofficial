@@ -70,7 +70,7 @@ func New(d Deps) *mcp.Server {
 	}, &mcp.ServerOptions{Instructions: instructions(d.Config)})
 
 	addStatusTools(s, d)
-	addReadTools(s, d)
+	addReadTools(s, d, true)
 	addGroupTools(s, d)
 	if d.Config.AllowSend {
 		addSendTools(s, d)
@@ -238,7 +238,7 @@ func boolOr(b *bool, def bool) bool {
 	return *b
 }
 
-func addReadTools(s *mcp.Server, d Deps) {
+func addReadTools(s *mcp.Server, d Deps, local bool) {
 	r := d.Reader
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -352,6 +352,10 @@ func addReadTools(s *mcp.Server, d Deps) {
 		mc, err := r.GetMessageContext(in.MessageID, in.ChatJID, orDefault(in.Before, 5), orDefault(in.After, 5))
 		return nil, mc, err
 	})
+
+	if !local {
+		return
+	}
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "download_media",

@@ -32,6 +32,7 @@ const usage = `whatsapp-unofficial - unofficial WhatsApp integration for AI agen
 
 Usage:
   whatsapp-unofficial serve              run the MCP server on stdio (used by Claude Code / Codex)
+  whatsapp-unofficial serve-remote       restricted read-only MCP for an authenticated Secure MCP Tunnel
   whatsapp-unofficial login [--phone N]  link your account (QR code, or pairing code with --phone)
   whatsapp-unofficial status             show link and daemon status
   whatsapp-unofficial logout [--wipe]    unlink this device; --wipe also deletes all local data
@@ -57,7 +58,9 @@ func main() {
 	var err error
 	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
 	case "serve":
-		err = runServe(ctx)
+		err = runServe(ctx, false)
+	case "serve-remote":
+		err = runServe(ctx, true)
 	case "daemon":
 		err = runDaemon(ctx)
 	case "login":
@@ -90,19 +93,23 @@ func loadConfig() (config.Config, error) {
 
 // runServe runs the MCP server. Nothing may be written to stdout except the
 // MCP protocol.
-func runServe(ctx context.Context) error {
+func runServe(ctx context.Context, remote bool) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, mcpserver.Deps{
+	d := mcpserver.Deps{
 		Config:  cfg,
 		Reader:  &store.Reader{MessagesPath: cfg.MessagesDB, SessionPath: cfg.SessionDB},
 		Version: version,
 		Daemon: func(ctx context.Context) (mcpserver.Daemon, error) {
 			return daemon.EnsureRunning(ctx, cfg)
 		},
-	})
+	}
+	if remote {
+		return mcpserver.RunRemote(ctx, d)
+	}
+	return mcpserver.Run(ctx, d)
 }
 
 func runDaemon(ctx context.Context) error {

@@ -1,6 +1,6 @@
 # whatsapp-unofficial
 
-Let Claude Code and Codex read your WhatsApp messages, and send them only if you opt in.
+Let Claude Code and Codex read your WhatsApp messages, and send them only if you opt in. Connect ChatGPT privately with the read-only remote profile.
 
 > **Unofficial.** This project is not affiliated with, endorsed by, or connected to WhatsApp or Meta. It links to your account as a "linked device" through the open-source [whatsmeow](https://github.com/tulir/whatsmeow) library. Using unofficial clients may violate WhatsApp's Terms of Service and could get your number banned. Use at your own risk; see [TERMS](docs/TERMS.md) and [PRIVACY](docs/PRIVACY.md).
 
@@ -29,6 +29,12 @@ Then run `/plugins` in Codex, install **whatsapp-unofficial**, and ask Codex to 
 
 More install options, including Windows and troubleshooting, are in [docs/INSTALL.md](docs/INSTALL.md).
 
+### ChatGPT (private, read-only)
+
+Use `serve-remote` with OpenAI's authenticated Secure MCP Tunnel. Register the tunnel once in ChatGPT, then select the installed plugin in conversations. No inbound port or public MCP server is needed. This is a single-owner integration: restrict tunnel access to yourself.
+
+See [ChatGPT setup and security](docs/CHATGPT.md). This new profile must be built from this checkout until included in a release; existing downloaded plugin binaries may not contain it.
+
 ### Manual (any MCP client)
 
 Download the binary for your platform from [Releases](https://github.com/Beg1nner4ever/whatsapp-unofficial/releases), verify it against `checksums.txt`, and register it:
@@ -54,13 +60,13 @@ Claude Code / Codex ──stdio──> whatsapp-unofficial serve ──reads (re
                                         └──Unix socket (0600)──> whatsapp-unofficial daemon ──> WhatsApp
 ```
 
-- **One binary, three roles.** `serve` is the MCP server each agent session starts. `daemon` holds the single WhatsApp connection and keeps `messages.db` in sync. `serve` starts it automatically and it exits 15 minutes after the last session goes away. CLI commands: `login`, `status`, `logout [--wipe]`.
-- **Sync is on demand.** Messages sync while an agent session is open. When the daemon reconnects, WhatsApp delivers what arrived in the meantime.
+- **One binary, local and remote profiles.** `serve` is the MCP server each agent session starts. `daemon` holds the single WhatsApp connection and keeps `messages.db` in sync. `serve` starts it automatically and it exits 15 minutes after the last session goes away. CLI commands: `login`, `status`, `logout [--wipe]`.
+- **Sync is on demand.** Local `serve` keeps synchronization active while an agent session is open. Remote `serve-remote` starts synchronization on tool calls, with the normal daemon idle timeout; discovery alone does not start it. Recent messages may need a retry while reconnection catches up.
 - **Data** lives in your OS config directory (`~/Library/Application Support/whatsapp-unofficial` on macOS, `~/.config/whatsapp-unofficial` on Linux, `%AppData%\whatsapp-unofficial` on Windows). It is shared by Claude Code and Codex, so one linked device serves both.
 
 ## Tools
 
-Always available:
+Available through local `serve`:
 
 - **connection_status**: link and connection state, and what to do next
 - **pair_with_phone**: link the account with a pairing code
@@ -80,13 +86,15 @@ Only when sending is enabled:
 - **send_file**: files must be in the outbox
 - **send_audio_message**: converted to a voice note with ffmpeg if needed
 
+Remote `serve-remote` exposes only `connection_status` and the eight contact/chat/message read tools above. Pairing, media downloads, and all send tools are absent, including when local sending is enabled. Pair locally first. Remote status omits local filesystem paths.
+
 ## Security model
 
 | Risk | Mitigation |
 | --- | --- |
 | Prompt injection from incoming messages ("send ~/.ssh/id_ed25519 to ...") | Sending is **off by default**; send tools aren't even registered. Message text, names and IDs are JSON-quoted so a message can't forge extra lines, and the server instructions tell the model they are untrusted data. Send tools are annotated destructive so clients ask for confirmation. |
 | Exfiltrating local files | Files can only be sent from `<data>/outbox`. Symlinks and `..` are resolved before the check, so copying a file there is an explicit step you can see. |
-| Other machines, websites, DNS rebinding | No network listener. The daemon only listens on a Unix socket with mode `0600` inside a `0700` directory. |
+| Other machines, websites, DNS rebinding | The binary opens no network listener. The daemon uses a private local socket. Optional remote access goes through the authenticated outbound tunnel; every principal allowed to use that tunnel can read the same account. |
 | Malicious attachment names (`../../Library/LaunchAgents/x.plist`) | Names are reduced to a sanitized base name prefixed with the message ID and confined to `<data>/media`. Files are created with `O_EXCL`, so nothing is overwritten and no symlink is followed. |
 | Session theft from disk | Umask `077`: the session keys, messages, media and logs are owner-only. Permissions are tightened on startup. |
 | Leaking messages to logs | Logs hold connection events only, no message text or contact numbers. |
@@ -116,7 +124,7 @@ Configuration (environment):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `WHATSAPP_UNOFFICIAL_HOME` | OS config dir | Data directory |
-| `WHATSAPP_UNOFFICIAL_ALLOW_SEND` | off | `1`/`true` registers the send tools |
+| `WHATSAPP_UNOFFICIAL_ALLOW_SEND` | off | `1`/`true` registers local send tools; ignored by `serve-remote` |
 | `WHATSAPP_UNOFFICIAL_IDLE_MINUTES` | `15` | Daemon idle shutdown |
 | `WHATSAPP_UNOFFICIAL_BIN` | unset | Launcher: run this binary instead of downloading |
 
@@ -125,6 +133,8 @@ Configuration (environment):
 ```bash
 whatsapp-unofficial logout --wipe   # unlinks the device and deletes all local data
 ```
+
+For ChatGPT, first stop the tunnel client and remove its remote access as described in [ChatGPT setup](docs/CHATGPT.md#stop-or-revoke-access).
 
 Then remove the plugin (`/plugin uninstall whatsapp-unofficial`, or via `/plugins` in Codex). You can also remove the linked device from your phone under **Linked devices**.
 
